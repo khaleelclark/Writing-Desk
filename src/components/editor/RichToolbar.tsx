@@ -81,6 +81,7 @@ function colorValue(value: unknown, fallback: string) {
 }
 
 export default function RichToolbar({ editor }: { editor: Editor }) {
+  const [moreFormatting, setMoreFormatting] = useState(false)
   const state = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -127,12 +128,16 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
   }
 
   return (
-    <div className="wd-rich-toolbar" role="group" aria-label="Text formatting">
+    <div className="wd-rich-toolbar" role="group" aria-label="Text formatting" data-more-formatting={moreFormatting}>
       <div className="wd-rich-row">
         <div className="wd-tool-group" role="group" aria-label="Editing history">
           <ToolButton label="Undo" disabled={!state.undo} onClick={() => editor.chain().focus().undo().run()}>↶</ToolButton>
           <ToolButton label="Redo" disabled={!state.redo} onClick={() => editor.chain().focus().redo().run()}>↷</ToolButton>
         </div>
+        <button type="button" className="wd-button wd-more-formatting"
+          aria-expanded={moreFormatting} aria-controls="wd-extra-tools wd-type-tools"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setMoreFormatting((open) => !open)}>More formatting</button>
         <div className="wd-tool-group wd-basic-tools" role="group" aria-label="Basic formatting">
           <ToolButton label="Bold" active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></ToolButton>
           <ToolButton label="Italic" active={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></ToolButton>
@@ -144,14 +149,14 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
           <ToolButton label="Bulleted list" active={state.bulletList} onClick={() => editor.chain().focus().toggleBulletList().run()}>•≡</ToolButton>
           <ToolButton label="Numbered list" active={state.orderedList} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1.≡</ToolButton>
         </div>
-        <div className="wd-tool-group" role="group" aria-label="Links and tables">
+        <div className="wd-tool-group wd-extra-tools" id="wd-extra-tools" role="group" aria-label="Links and tables">
           <ToolButton label="Strikethrough" active={state.strike} onClick={() => editor.chain().focus().toggleStrike().run()}><s>S</s></ToolButton>
           <LinkControl editor={editor} active={state.link} />
           <ToolButton label="Insert table" disabled={state.table || !state.insertTable}
             onClick={insertTable}>Table</ToolButton>
         </div>
       </div>
-      <div className="wd-rich-row wd-type-tools">
+      <div className="wd-rich-row wd-type-tools" id="wd-type-tools">
         <label>Font family
           <select aria-label="Font family" value={textStyle.fontFamily ?? ''} onChange={(event) => {
             const chain = editor.chain().focus()

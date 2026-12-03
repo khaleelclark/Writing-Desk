@@ -176,7 +176,8 @@
   padding: .25rem .45rem;
   font-weight: 600;
 }
-.wd-save-button:hover { background: var(--surface); border-color: var(--line); }
+.wd-save-button:hover:not([aria-disabled='true']) { background: var(--surface); border-color: var(--line); }
+.wd-save-button[aria-disabled='true'] { cursor: default; font-weight: 400; }
 .wd-save-failed { color: var(--danger); }
 .wd-paper {
   background: var(--surface);
@@ -231,6 +232,7 @@
   padding: .5rem .65rem;
 }
 .wd-tool-group { gap: .15rem; }
+.wd-more-formatting { display: none; }
 .wd-tool-group > button, .wd-color-tools > button {
   min-width: 2.35rem;
   min-height: 2.35rem;
@@ -336,21 +338,36 @@
   border: 0;
 }
 
-@media (max-width: 35rem) {
+@media (max-width: 36rem), (max-width: 48rem) and (max-height: 26rem) {
   .wd-topbar-content, .wd-editor-topbar, .wd-dashboard, .wd-editor-main { width: calc(100% - 2rem); }
   .wd-topbar-content, .wd-editor-topbar { min-height: 3.75rem; }
   .wd-button, .wd-back, .wd-view-field select, .wd-type-tools select, .wd-color-tools input,
   .wd-tool-group > button, .wd-color-tools > button { min-height: 2.75rem; }
   .wd-tool-group > button, .wd-color-tools > button { min-width: 2.75rem; }
   .wd-rich-toolbar { position: relative; }
+  .wd-more-formatting { display: inline-flex; }
+  .wd-rich-toolbar[data-more-formatting='false'] :is(.wd-extra-tools, .wd-type-tools) { display: none; }
+  .wd-editor-main { padding-block: .75rem; }
+  .wd-editor-heading { margin-bottom: .5rem; }
   .wd-focus-control { margin-inline-start: 0; }
-  .wd-editor-heading { align-items: start; }
-  .wd-title-input { width: 100%; flex-basis: 100%; }
   .wd-status { padding-inline: 0; }
+  .wd-editor-content .tiptap { padding: 1rem; }
   .wd-document-link { padding-inline: .75rem; }
 }
 
+@media (max-width: 48rem) and (max-height: 26rem) {
+  .wd-editor-topbar { min-height: 2.75rem; }
+  .wd-editor-actions { padding-block: 0; }
+  .wd-editor-main { padding-block: .5rem; }
+  .wd-view-controls { margin-bottom: .5rem; }
+  .wd-editor-content .tiptap { padding-block: .65rem; }
+}
+
 @media (max-width: 27rem) {
+  .wd-editor-topbar { flex-wrap: wrap; gap: 0; }
+  .wd-editor-actions { justify-content: start; width: 100%; padding-top: 0; }
+  .wd-editor-actions .wd-button { padding-inline: .5rem; }
+  .wd-title-input { width: 100%; flex-basis: 100%; }
   .wd-basic-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
   .wd-type-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wd-color-tools { grid-column: 1 / -1; }

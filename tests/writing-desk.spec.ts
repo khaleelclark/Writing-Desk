@@ -227,6 +227,45 @@ test('an earlier acknowledgement cannot mark a newer edit as saved', async ({ pa
   }
 })
 
+test('manual save and retry keep keyboard focus through each status', async ({ page }) => {
+  await signIn(page)
+  const showFailure = Promise.withResolvers<void>()
+  const finishRetry = Promise.withResolvers<void>()
+  let attempts = 0
+  await page.route('**/api/documents/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    attempts += 1
+    if (attempts === 1) {
+      await showFailure.promise
+      return route.fulfill({ status: 503 })
+    }
+    await finishRetry.promise
+    return route.continue()
+  })
+
+  try {
+    await createDocument(page, `QA Keyboard Save ${Date.now()}`)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Save now' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    const saving = page.getByRole('button', { name: 'Saving…' })
+    await expect(saving).toBeFocused()
+    await expect(saving).toBeDisabled()
+    await page.keyboard.press('Enter')
+    showFailure.resolve()
+    await expect(page.getByRole('button', { name: /Unsaved.*Retry/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(saving).toBeFocused()
+    finishRetry.resolve()
+    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Continuous view' })).toBeFocused()
+    expect(attempts).toBe(2)
+  } finally {
+    showFailure.resolve()
+    finishRetry.resolve()
+  }
+})
 
 test('a stale tab keeps its draft without overwriting a confirmed save', async ({ page, context }) => {
   await signIn(page)
@@ -341,18 +380,38 @@ test('table controls stop at the same row and column limits as saving', async ({
   await expect(saved(page)).toBeVisible()
 })
 
-test('the mobile viewport keeps the toolbar and editor usable', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await signIn(page)
-  await createDocument(page, `QA Mobile ${Date.now()}`)
-  const toolbar = page.getByRole('group', { name: 'Text formatting' })
-  await expect(toolbar).toBeVisible()
-  await body(page).click()
-  await toolbar.getByRole('button', { name: 'Numbered list', exact: true }).click()
-  await page.keyboard.insertText('A mobile list item')
-  await expect(body(page).locator('ol li')).toHaveText('A mobile list item')
-  await expect(saved(page)).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+test.describe('touch editing', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  test('the mobile toolbar leaves room to write in portrait and landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await signIn(page)
+    await createDocument(page, `QA Mobile ${Date.now()}`)
+    const toolbar = page.getByRole('group', { name: 'Text formatting' })
+    const more = toolbar.getByRole('button', { name: 'More formatting' })
+    const font = toolbar.getByRole('combobox', { name: 'Font family' })
+    const firstLine = body(page).locator('p').first()
+    for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport)
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(font).toBeHidden()
+      await expect(firstLine, `First writing line at ${viewport.width} × ${viewport.height}`).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+    }
+
+    await firstLine.tap()
+    await toolbar.getByRole('button', { name: 'Numbered list', exact: true }).tap()
+    await page.keyboard.insertText('A mobile list item')
+    await expect(body(page).locator('ol li')).toHaveText('A mobile list item')
+    await page.keyboard.press('Shift+Home')
+    await more.tap()
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+    await font.selectOption({ label: 'Arial' })
+    await expect(body(page).locator('ol li span')).toHaveCSS('font-family', /Arial/)
+    await more.tap()
+    await expect(font).toBeHidden()
+    await expect(saved(page)).toBeVisible()
+  })
 })
 
 test('rich formatting and page layout persist across a reload', async ({ page }) => {

@@ -90,6 +90,8 @@ export default function DocumentEditor({ document, session }: { document: Docume
   const leaveDialog = useRef<HTMLDialogElement>(null)
   const leaving = useRef(false)
   const apiPath = `/api${documentPath(document.id)}`
+  const canRetry = status.phase === 'failed' && status.failure !== 'conflict'
+  const canSave = status.phase === 'pending' || canRetry
 
   function updateDraft(next: Partial<Draft>) {
     draft.current = { ...draft.current, ...next }
@@ -234,18 +236,18 @@ export default function DocumentEditor({ document, session }: { document: Docume
                   if (normalized !== draft.current.title) updateDraft({ title: normalized })
                 }} onBlur={() => setTitle(draft.current.title)} />
               <div className="wd-save-controls" aria-label="Save controls">
-                <div className="wd-status" aria-live="polite">
-                  {status.phase === 'saved' && <span>Saved</span>}
-                  {status.phase === 'saving' && <span>Saving…</span>}
-                  {status.phase === 'pending' && (
-                    <button type="button" className="wd-save-button"
-                      onMouseDown={(event) => event.preventDefault()} onClick={saveCurrentDraft}>Save now</button>
-                  )}
-                  {status.phase === 'failed' && status.failure === 'conflict' && <span>Unsaved</span>}
-                  {status.phase === 'failed' && status.failure !== 'conflict' && (
-                    <button type="button" className="wd-save-button wd-save-failed" title={status.error} aria-describedby="wd-save-error"
-                      onMouseDown={(event) => event.preventDefault()} onClick={saveCurrentDraft}>! Unsaved · Retry</button>
-                  )}
+                <div className="wd-status" aria-live="polite" aria-atomic="true">
+                  <button type="button" className={canRetry ? 'wd-save-button wd-save-failed' : 'wd-save-button'}
+                    aria-disabled={!canSave} tabIndex={canSave ? 0 : -1}
+                    aria-describedby={status.phase === 'failed' ? 'wd-save-error' : undefined}
+                    onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                      if (canSave) saveCurrentDraft()
+                    }}>
+                    {status.phase === 'saved' && 'Saved'}
+                    {status.phase === 'saving' && 'Saving…'}
+                    {status.phase === 'pending' && 'Save now'}
+                    {status.phase === 'failed' && (canRetry ? '! Unsaved · Retry' : 'Unsaved')}
+                  </button>
                 </div>
                 {status.phase === 'failed' && (status.failure !== 'transient' || status.failures >= 2) &&
                   <button type="button" className="wd-save-button" onClick={download}>Download draft</button>}
