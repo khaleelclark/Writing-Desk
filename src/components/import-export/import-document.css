@@ -1,0 +1,12 @@
+.import-document {
+  display: grid;
+  justify-items: start;
+  gap: .25rem .625rem;
+  grid-template-columns: auto auto;
+  align-items: center;
+}
+
+.import-document [role="alert"] {
+  grid-column: 1 / -1;
+  margin: 0;
+}

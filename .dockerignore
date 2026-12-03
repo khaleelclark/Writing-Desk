@@ -1,0 +1,9 @@
+.git
+.vercel
+.env*
+node_modules
+.next
+*.tsbuildinfo
+submission
+test-results
+playwright-report
