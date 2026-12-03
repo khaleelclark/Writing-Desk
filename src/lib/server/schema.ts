@@ -18,6 +18,7 @@ export const documents = pgTable('documents', {
   title: text('title').notNull(),
   content: jsonb('content').$type<RichText>().notNull(),
   revision: integer('revision').notNull().default(0),
+  lastEditId: text('last_edit_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [index('documents_owner_idx').on(table.ownerId)])
 

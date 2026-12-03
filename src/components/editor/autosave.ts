@@ -4,24 +4,30 @@ export type SaveState = {
   phase: 'saved' | 'pending' | 'saving' | 'failed'
   failures: number
   error: string
+  failure: FailureKind | undefined
 }
 
-type PendingSave = { snapshot: SaveRequest; firstEditAt: number; lastEditAt: number }
+type FailureKind = 'transient' | 'validation' | 'conflict' | 'blocked'
+type PendingSave = { snapshot: Omit<SaveRequest, 'baseRevision'>; firstEditAt: number; lastEditAt: number }
 
-export const initialSaveState: SaveState = { phase: 'saved', failures: 0, error: '' }
+export const initialSaveState: SaveState = { phase: 'saved', failures: 0, error: '', failure: undefined }
 
 export function createAutosave(
+  initialRevision: number,
   send: (snapshot: SaveRequest) => Promise<SaveAcknowledgement>,
   onState: (state: SaveState) => void,
-  describeFailure: (error: unknown) => { message: string; transient: boolean },
+  describeFailure: (error: unknown) => { message: string; kind: FailureKind },
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let queued: PendingSave | undefined
+  let unconfirmed: PendingSave | undefined
+  let revision = initialRevision
   let inFlight = false
   let saveRequested = false
   let failures = 0
   let error = ''
   let retryAt: number | undefined
+  let failure: FailureKind | undefined
   let disposed = false
 
   function clearTimer() {
@@ -31,49 +37,65 @@ export function createAutosave(
 
   function reportState() {
     const phase = inFlight ? 'saving' : failures ? 'failed' : queued ? 'pending' : 'saved'
-    onState({ phase, failures, error })
+    onState({ phase, failures, error, failure })
+  }
+
+  function clearFailure() {
+    failures = 0
+    error = ''
+    retryAt = undefined
+    failure = undefined
   }
 
   function schedule() {
     clearTimer()
-    if (disposed || inFlight || !queued) return
+    const pending = unconfirmed ?? queued
+    if (disposed || inFlight || !pending) return
     const deadline = failures
       ? retryAt
-      : Math.min(queued.lastEditAt + 2_000, queued.firstEditAt + 10_000)
+      : Math.min(pending.lastEditAt + 2_000, pending.firstEditAt + 10_000)
     if (deadline !== undefined) {
       timer = setTimeout(() => void save(), Math.max(0, deadline - Date.now()))
     }
   }
 
   async function save() {
-    if (disposed || inFlight || !queued) return
+    const sent = unconfirmed ?? queued
+    if (disposed || inFlight || !sent || failure === 'conflict') return
     clearTimer()
-    const sent = queued
-    queued = undefined
+    if (sent === queued) queued = undefined
+    unconfirmed = undefined
     inFlight = true
     saveRequested = false
     reportState()
     try {
-      const acknowledgement = await send(sent.snapshot)
-      if (acknowledgement.editId !== sent.snapshot.editId) {
+      const acknowledgement = await send({ ...sent.snapshot, baseRevision: revision })
+      if (acknowledgement.editId !== sent.snapshot.editId || acknowledgement.revision !== revision + 1) {
         throw new Error('The server did not confirm this save.')
       }
-      failures = 0
-      error = ''
-      retryAt = undefined
-    } catch (failure) {
-      // A newer draft already contains every edit in the failed snapshot.
-      queued ??= sent
-      failures += 1
-      const details = describeFailure(failure)
-      error = details.message
-      retryAt = details.transient
-        ? Date.now() + Math.min(2_000 * 2 ** (failures - 1), 30_000)
-        : undefined
+      revision = acknowledgement.revision
+      clearFailure()
+    } catch (cause) {
+      const details = describeFailure(cause)
+      if (details.kind === 'validation' && queued) {
+        clearFailure()
+      } else {
+        failures += 1
+        error = details.message
+        failure = details.kind
+        retryAt = undefined
+        if (details.kind === 'transient') {
+          // Resolve this write before sending newer edits based on its revision.
+          unconfirmed = sent
+          retryAt = Date.now() + Math.min(2_000 * 2 ** (failures - 1), 30_000)
+        } else {
+          queued ??= sent
+        }
+      }
     } finally {
       inFlight = false
       if (!disposed) {
-        if (saveRequested) {
+        if (saveRequested && failure !== 'conflict') {
           void save()
         } else {
           reportState()
@@ -91,6 +113,7 @@ export function createAutosave(
         firstEditAt: queued?.firstEditAt ?? now,
         lastEditAt: now,
       }
+      if (failure === 'validation') clearFailure()
       reportState()
       schedule()
     },
@@ -98,7 +121,7 @@ export function createAutosave(
       if (inFlight && queued) saveRequested = true
       return save()
     },
-    isDirty: () => inFlight || queued !== undefined,
+    isDirty: () => inFlight || queued !== undefined || unconfirmed !== undefined,
     dispose() {
       disposed = true
       clearTimer()

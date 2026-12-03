@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { maxTableColumns, maxTableRows, type SaveRequest } from '../src/lib/contracts'
 
 const titleInput = (page: Page) => page.getByRole('textbox', { name: 'Document title' })
 const body = (page: Page) => page.getByRole('textbox', { name: 'Document content' })
@@ -226,6 +227,119 @@ test('an earlier acknowledgement cannot mark a newer edit as saved', async ({ pa
   }
 })
 
+
+test('a stale tab keeps its draft without overwriting a confirmed save', async ({ page, context }) => {
+  await signIn(page)
+  const title = `QA Conflicting tabs ${Date.now()}`
+  await createDocument(page, title)
+  await expect(saved(page)).toBeVisible()
+
+  const stale = await context.newPage()
+  await stale.goto(page.url())
+  await expect(body(stale)).toBeEditable()
+  await body(page).fill('Confirmed text from the first tab')
+  await expect(saved(page)).toBeVisible()
+  await titleInput(stale).fill('Title from the stale tab')
+  await expect(stale.getByRole('main').getByRole('alert')).toContainText('changed elsewhere')
+  const button = stale.getByRole('button', { name: 'Download draft' })
+  const [download] = await Promise.all([stale.waitForEvent('download'), button.click()])
+  expect(await readFile(await download.path(), 'utf8')).toContain('Title from the stale tab')
+  await page.reload()
+  await expect(titleInput(page)).toHaveValue(title)
+  await expect(body(page)).toHaveText('Confirmed text from the first tab')
+})
+
+test('a lost acknowledgement replays once before saving newer edits', async ({ page }) => {
+  await signIn(page)
+  const title = `QA Lost acknowledgement ${Date.now()}`
+  await createDocument(page, title)
+  await expect(saved(page)).toBeVisible()
+  const api = `/api${new URL(page.url()).pathname}`
+  const baseline = (await (await page.request.get(api)).json()).revision
+  const attempts: SaveRequest[] = []
+  await page.route('**/api/documents/*', async route => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length !== 1) return route.continue()
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    await route.abort()
+  })
+
+  await body(page).fill('First committed edit')
+  await expect(page.getByRole('button', { name: /Unsaved.*Retry/ })).toBeVisible()
+  await body(page).fill('Newest edit queued during recovery')
+  await expect(saved(page)).toBeVisible()
+  expect(attempts).toHaveLength(3)
+  expect(attempts[1]).toEqual(attempts[0])
+  expect(attempts[2].baseRevision).toBe(baseline + 1)
+  expect((await page.request.patch(api, { data: attempts[0] })).status()).toBe(409)
+  expect((await (await page.request.get(api)).json()).revision).toBe(baseline + 2)
+  await page.reload()
+  await expect(body(page)).toHaveText('Newest edit queued during recovery')
+})
+
+test('pasted links save and a corrected rejected edit restarts autosave', async ({ page }) => {
+  await signIn(page)
+  await createDocument(page, `QA Paste and recover ${Date.now()}`)
+  await expect(saved(page)).toBeVisible()
+  await body(page).focus()
+  await body(page).evaluate(element => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', '<a href="https://example.com" rel="nofollow" class="external">Example</a>')
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  await expect(body(page).getByRole('link', { name: 'Example' })).toHaveAttribute('href', 'https://example.com')
+  await expect(saved(page)).toBeVisible()
+  await page.reload()
+  await expect(body(page).getByRole('link', { name: 'Example' })).toBeVisible()
+
+  let rejectNextSave = true
+  await page.route('**/api/documents/*', async route => {
+    if (route.request().method() !== 'PATCH' || !rejectNextSave) return route.continue()
+    rejectNextSave = false
+    await route.fulfill({ status: 400, json: { error: 'Unsupported document formatting.' } })
+  })
+  await titleInput(page).fill('Rejected title')
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Unsupported document formatting.')
+  await expect(page.getByRole('button', { name: 'Download draft' })).toBeVisible()
+  await titleInput(page).fill('Corrected title')
+  await expect(saved(page)).toBeVisible()
+  await page.reload()
+  await expect(titleInput(page)).toHaveValue('Corrected title')
+})
+
+test('table controls stop at the same row and column limits as saving', async ({ page }) => {
+  await signIn(page)
+  function table(rows: number, columns: number) {
+    return { type: 'table', content: Array.from({ length: rows }, () => ({
+      type: 'tableRow', content: Array.from({ length: columns }, () => ({
+        type: 'tableCell', content: [{ type: 'paragraph' }],
+      })),
+    })) }
+  }
+  const response = await page.request.post('/api/documents', {
+    data: { title: `QA Table limits ${Date.now()}`, content: { type: 'doc', content: [
+      table(maxTableRows - 1, 1), table(1, maxTableColumns - 1),
+    ] } },
+  })
+  expect(response.ok()).toBe(true)
+  await page.goto(`/documents/${(await response.json()).id}`)
+  const tables = body(page).locator('table')
+  await tables.first().locator('td').first().click()
+  const addRow = page.getByRole('button', { name: 'Add row' })
+  await addRow.click()
+  await expect(addRow).toBeDisabled()
+  await expect(tables.first().locator('tr')).toHaveCount(maxTableRows)
+  await expect(saved(page)).toBeVisible()
+
+  await tables.last().locator('td').first().click()
+  const addColumn = page.getByRole('button', { name: 'Add column' })
+  await addColumn.click()
+  await expect(addColumn).toBeDisabled()
+  await expect(tables.last().locator('td')).toHaveCount(maxTableColumns)
+  await expect(saved(page)).toBeVisible()
+})
 
 test('the mobile viewport keeps the toolbar and editor usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

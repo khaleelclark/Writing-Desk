@@ -129,11 +129,13 @@ export default function DocumentEditor({ document, session }: { document: Docume
     }
 
     const save = createAutosave(
+      document.revision,
       (snapshot) => request<SaveAcknowledgement>(apiPath, {
         ...jsonRequest('PATCH', snapshot), signal: AbortSignal.timeout(20_000),
       }),
       (state) => {
-        setStatus((current) => current.phase === state.phase && current.failures === state.failures && current.error === state.error
+        setStatus((current) => current.phase === state.phase && current.failures === state.failures &&
+          current.error === state.error && current.failure === state.failure
           ? current : state)
         if (state.phase === 'saved') {
           window.removeEventListener('beforeunload', warnBeforeLeaving)
@@ -141,10 +143,14 @@ export default function DocumentEditor({ document, session }: { document: Docume
           window.addEventListener('beforeunload', warnBeforeLeaving)
         }
       },
-      (failure) => ({
-        message: errorMessage(failure),
-        transient: !(failure instanceof ApiRequestError) || failure.status >= 500 || failure.status === 408 || failure.status === 429,
-      }),
+      (failure) => {
+        const message = errorMessage(failure)
+        if (!(failure instanceof ApiRequestError) || failure.status >= 500 || failure.status === 408 || failure.status === 429) {
+          return { message, kind: 'transient' }
+        }
+        if (failure.status === 409) return { message, kind: 'conflict' }
+        return { message, kind: failure.status === 400 ? 'validation' : 'blocked' }
+      },
     )
     autosave.current = save
 
@@ -166,7 +172,7 @@ export default function DocumentEditor({ document, session }: { document: Docume
       save.dispose()
       autosave.current = null
     }
-  }, [apiPath, canEdit])
+  }, [apiPath, canEdit, document.revision])
 
   function goToDocuments(event: MouseEvent<HTMLAnchorElement>) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !autosave.current?.isDirty()) return
@@ -235,17 +241,19 @@ export default function DocumentEditor({ document, session }: { document: Docume
                     <button type="button" className="wd-save-button"
                       onMouseDown={(event) => event.preventDefault()} onClick={saveCurrentDraft}>Save now</button>
                   )}
-                  {status.phase === 'failed' && (
+                  {status.phase === 'failed' && status.failure === 'conflict' && <span>Unsaved</span>}
+                  {status.phase === 'failed' && status.failure !== 'conflict' && (
                     <button type="button" className="wd-save-button wd-save-failed" title={status.error} aria-describedby="wd-save-error"
                       onMouseDown={(event) => event.preventDefault()} onClick={saveCurrentDraft}>! Unsaved · Retry</button>
                   )}
                 </div>
-                {status.failures >= 2 && <button type="button" className="wd-save-button" onClick={download}>Download draft</button>}
+                {status.phase === 'failed' && (status.failure !== 'transient' || status.failures >= 2) &&
+                  <button type="button" className="wd-save-button" onClick={download}>Download draft</button>}
               </div>
             </>
           ) : <h1>{document.title}</h1>}
         </div>
-        {status.phase === 'failed' && <span className="wd-visually-hidden" id="wd-save-error">{status.error}</span>}
+        {status.phase === 'failed' && <p className="wd-error" id="wd-save-error" role="alert">{status.error}</p>}
         {downloadError && <p className="wd-error" role="alert">{downloadError}</p>}
         {exportError && <p className="wd-error" role="alert">{exportError}</p>}
         {editor && (

@@ -17,7 +17,7 @@ A document editor with rich formatting, autosave, page layout, imports, and read
 
 Autosave starts about 2 seconds after you stop editing, or after about 10 seconds of continuous editing. **Saved** means the server confirmed your latest changes. Select **Save now** if you want to save before the timer runs.
 
-If you see **Unsaved · Retry**, keep the editor open and select **Retry** when your connection returns. If the save keeps failing, use **Download draft** to keep a formatted HTML copy.
+If you see **Unsaved · Retry**, keep the editor open and read the error. Correct any flagged formatting, or select **Retry** when your connection returns. If saving stays blocked, use **Download draft** to keep a formatted HTML copy. If another tab saved first, download your draft before reloading to see the newer version.
 
 ## 2. Run with Docker
 

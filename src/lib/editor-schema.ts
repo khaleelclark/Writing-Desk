@@ -1,9 +1,11 @@
 import { Extension, getSchema, Node } from '@tiptap/core'
-import { TableKit } from '@tiptap/extension-table'
+import Link from '@tiptap/extension-link'
+import { Table, TableKit } from '@tiptap/extension-table'
+import { findTable, TableMap } from '@tiptap/pm/tables'
 import { TextAlign } from '@tiptap/extension-text-align'
 import { BackgroundColor, Color, FontFamily, FontSize, LineHeight, TextStyle } from '@tiptap/extension-text-style'
 import StarterKit from '@tiptap/starter-kit'
-import { maxContentBytes, maxTitleLength, type Draft, type RichText } from './contracts'
+import { maxContentBytes, maxTableColumns, maxTableRows, maxTitleLength, type Draft, type RichText } from './contracts'
 import { isPageFormat, isPageMargins } from './page-layout'
 import { fontChoices, fontSizes, isLinkHref, lineHeights } from './rich-formatting'
 
@@ -26,6 +28,38 @@ const PageBreak = Node.create({
   atom: true,
   parseHTML: () => [{ tag: 'div[data-page-break="true"]' }],
   renderHTML: () => ['div', { 'data-page-break': 'true' }],
+})
+
+const SafeLink = Link.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      target: { default: '_blank', parseHTML: () => '_blank' },
+      rel: { default: 'noopener noreferrer', parseHTML: () => 'noopener noreferrer' },
+      class: { default: null, parseHTML: () => null },
+      title: { default: null, parseHTML: (element: HTMLElement) => {
+        const title = element.getAttribute('title')
+        return isStorableText(title) && title.length <= 1000 ? title : null
+      } },
+    }
+  },
+})
+
+const BoundedTable = Table.extend({
+  addCommands() {
+    const commands = this.parent?.()
+    return {
+      ...commands,
+      addRowAfter: () => (props) => {
+        const table = findTable(props.tr.selection.$from)?.node
+        return Boolean(table && table.childCount < maxTableRows && commands?.addRowAfter?.()(props))
+      },
+      addColumnAfter: () => (props) => {
+        const table = findTable(props.tr.selection.$from)?.node
+        return Boolean(table && TableMap.get(table).width < maxTableColumns && commands?.addColumnAfter?.()(props))
+      },
+    }
+  },
 })
 
 const styleValues = {
@@ -68,18 +102,19 @@ export function editorExtensions() {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
-      link: {
-        openOnClick: false,
-        autolink: false,
-        linkOnPaste: false,
-        isAllowedUri: isLinkHref,
-        HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
-      },
+      link: false,
       code: false,
       codeBlock: false,
       blockquote: false,
       horizontalRule: false,
       trailingNode: false,
+    }),
+    SafeLink.configure({
+      openOnClick: false,
+      autolink: false,
+      linkOnPaste: false,
+      isAllowedUri: isLinkHref,
+      HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
     }),
     TextStyle,
     restrictPastedStyle(FontFamily, 'fontFamily'),
@@ -88,7 +123,8 @@ export function editorExtensions() {
     restrictPastedStyle(BackgroundColor, 'backgroundColor'),
     restrictPastedStyle(LineHeight, 'lineHeight'),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
-    TableKit.configure({ table: { resizable: true } }),
+    BoundedTable.configure({ resizable: true }),
+    TableKit.configure({ table: false }),
     PageLayout,
     PageBreak,
   ]
@@ -163,9 +199,9 @@ function validateNodes(value: unknown, depth = 0): void {
     const { colspan, rowspan, colwidth } = attrs
     const isBoundedInteger = (value: unknown, max: number) =>
       typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= max
-    if ((colspan != null && !isBoundedInteger(colspan, 30)) ||
-      (rowspan != null && !isBoundedInteger(rowspan, 100)) ||
-      (colwidth != null && (!Array.isArray(colwidth) || colwidth.length > 30 ||
+    if ((colspan != null && !isBoundedInteger(colspan, maxTableColumns)) ||
+      (rowspan != null && !isBoundedInteger(rowspan, maxTableRows)) ||
+      (colwidth != null && (!Array.isArray(colwidth) || colwidth.length > maxTableColumns ||
         !colwidth.every(width => width === 0 || isBoundedInteger(width, 4000))))) {
       throw new Error('Invalid table dimensions.')
     }
@@ -175,8 +211,8 @@ function validateNodes(value: unknown, depth = 0): void {
   }
   if (content !== undefined) {
     if (!Array.isArray(content)) throw new Error('Invalid document structure.')
-    if ((type === 'table' && content.length > 100) || (type === 'tableRow' && content.length > 30)) {
-      throw new Error('Tables support up to 100 rows and 30 columns.')
+    if ((type === 'table' && content.length > maxTableRows) || (type === 'tableRow' && content.length > maxTableColumns)) {
+      throw new Error(`Tables support up to ${maxTableRows} rows and ${maxTableColumns} columns.`)
     }
     for (const child of content) validateNodes(child, depth + 1)
   }
@@ -196,5 +232,10 @@ export function validateDraft(value: unknown): Draft {
   validateNodes(content)
   const document = schema.nodeFromJSON(content)
   document.check()
+  document.descendants(node => {
+    if (node.type.name === 'table' && TableMap.get(node).width > maxTableColumns) {
+      throw new Error(`Tables support up to ${maxTableColumns} columns.`)
+    }
+  })
   return { title, content: document.toJSON() }
 }

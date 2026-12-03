@@ -1,4 +1,6 @@
 import { useEditorState, type Editor } from '@tiptap/react'
+import { createTable } from '@tiptap/extension-table'
+import { TextSelection } from '@tiptap/pm/state'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { fontChoices, fontSizes, lineHeights, normalizeLink } from '@/lib/rich-formatting'
 
@@ -93,6 +95,8 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
       bulletList: editor.isActive('bulletList'),
       orderedList: editor.isActive('orderedList'),
       table: editor.isActive('table'),
+      addRow: editor.can().addRowAfter(),
+      addColumn: editor.can().addColumnAfter(),
       insertTable: editor.can().insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
       alignment: editor.getAttributes('heading').textAlign ?? editor.getAttributes('paragraph').textAlign ?? '',
       textStyle: editor.getAttributes('textStyle'),
@@ -100,6 +104,15 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
   })
 
   const { textStyle } = state
+
+  function insertTable() {
+    editor.chain().focus(null, { scrollIntoView: false }).command(({ tr }) => {
+      const offset = tr.selection.from + 1
+      tr.replaceSelectionWith(createTable(editor.schema, 3, 3, true))
+      tr.setSelection(TextSelection.near(tr.doc.resolve(offset)))
+      return true
+    }).run()
+  }
 
   function setSpacing(value: string) {
     const { selection } = editor.state
@@ -135,7 +148,7 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
           <ToolButton label="Strikethrough" active={state.strike} onClick={() => editor.chain().focus().toggleStrike().run()}><s>S</s></ToolButton>
           <LinkControl editor={editor} active={state.link} />
           <ToolButton label="Insert table" disabled={state.table || !state.insertTable}
-            onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>Table</ToolButton>
+            onClick={insertTable}>Table</ToolButton>
         </div>
       </div>
       <div className="wd-rich-row wd-type-tools">
@@ -190,9 +203,9 @@ export default function RichToolbar({ editor }: { editor: Editor }) {
       </div>
       {state.table && (
         <div className="wd-tool-group wd-table-tools" role="group" aria-label="Table editing">
-          <ToolButton label="Add row" onClick={() => editor.chain().focus().addRowAfter().run()}>Add row</ToolButton>
+          <ToolButton label="Add row" disabled={!state.addRow} onClick={() => editor.chain().focus().addRowAfter().run()}>Add row</ToolButton>
           <ToolButton label="Delete row" onClick={() => editor.chain().focus().deleteRow().run()}>Delete row</ToolButton>
-          <ToolButton label="Add column" onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column</ToolButton>
+          <ToolButton label="Add column" disabled={!state.addColumn} onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column</ToolButton>
           <ToolButton label="Delete column" onClick={() => editor.chain().focus().deleteColumn().run()}>Delete column</ToolButton>
           <ToolButton label="Delete table" onClick={() => editor.chain().focus().deleteTable().run()}>Delete table</ToolButton>
         </div>

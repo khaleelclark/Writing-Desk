@@ -120,18 +120,32 @@ export async function saveDocument(
 ): Promise<SaveAcknowledgement> {
   await requireOwner(userId, id)
 
-  const editId = (value as Partial<SaveRequest> | null)?.editId
+  const { editId, baseRevision } = (value ?? {}) as Partial<SaveRequest>
   if (typeof editId !== 'string' || !editId.trim() || editId.length > 256) {
     throw new ApiError(400, 'Enter a valid edit ID.')
   }
+  if (typeof baseRevision !== 'number' || !Number.isSafeInteger(baseRevision) || baseRevision < 0) {
+    throw new ApiError(400, 'Reload the document before saving again.')
+  }
   const draft = parseDraft(value)
-  const [saved] = await database().update(documents)
-    .set({ ...draft, revision: sql`${documents.revision} + 1`, updatedAt: sql`clock_timestamp()` })
-    .where(and(eq(documents.id, id), eq(documents.ownerId, userId)))
-    .returning({ revision: documents.revision, updatedAt: documents.updatedAt })
-  if (!saved) throw new ApiError(404, 'Document not found.')
-
-  return { editId, revision: saved.revision, updatedAt: saved.updatedAt.toISOString() }
+  return database().transaction(async tx => {
+    // Serialize the revision check, replay acknowledgement, and write on the same row.
+    const ownerDocument = and(eq(documents.id, id), eq(documents.ownerId, userId))
+    const acknowledgement = { revision: documents.revision, updatedAt: documents.updatedAt }
+    const [current] = await tx.select({ ...acknowledgement, lastEditId: documents.lastEditId })
+      .from(documents).where(ownerDocument).for('update')
+    if (!current) throw new ApiError(404, 'Document not found.')
+    if (current.lastEditId === editId && current.revision === baseRevision + 1) {
+      return { editId, revision: current.revision, updatedAt: current.updatedAt.toISOString() }
+    }
+    if (current.revision !== baseRevision || current.lastEditId === editId) {
+      throw new ApiError(409, 'This document changed elsewhere. Download your draft before reloading.')
+    }
+    const [saved] = await tx.update(documents)
+      .set({ ...draft, lastEditId: editId, revision: current.revision + 1, updatedAt: sql`clock_timestamp()` })
+      .where(ownerDocument).returning(acknowledgement)
+    return { editId, revision: saved.revision, updatedAt: saved.updatedAt.toISOString() }
+  })
 }
 
 export async function setSharing(

@@ -24,9 +24,11 @@ export type DocumentDetail = Draft & DocumentSummary & {
 }
 export type SessionResponse = { user: DemoUser | null; demoUsers: DemoUser[] }
 export type DocumentList = { myDocuments: DocumentSummary[]; sharedWithMe: DocumentSummary[] }
-export type SaveRequest = Draft & { editId: string }
+export type SaveRequest = Draft & { editId: string; baseRevision: number }
 export type SaveAcknowledgement = { editId: string; revision: number; updatedAt: string }
 export type ApiError = { error: string }
 
 export const maxTitleLength = 160
 export const maxContentBytes = 1_000_000
+export const maxTableRows = 100
+export const maxTableColumns = 30
