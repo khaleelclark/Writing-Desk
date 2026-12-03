@@ -4,7 +4,20 @@ A document editor with rich formatting, autosave, page layout, imports, and read
 
 ## 1. Open the live demo
 
-Choose **Sign in as Alex** or **Sign in as Sam** and open a starter document. Use sample text in the shared demo accounts. [Open Writing Desk on Vercel](https://writing-desk-ponderosa1.vercel.app/)
+[Open Writing Desk on Vercel](https://writing-desk-ponderosa1.vercel.app/)
+
+### Create your first document
+
+1. Select **Sign in as Alex**. The demo accounts are shared, so use sample text.
+2. Select **New document**. Replace **Untitled document** with a title like “Weekend plans.”
+3. Type a sentence in the editor. Select a word and click **Bold** to try the formatting toolbar.
+4. Wait for **Saved** beside the title. Select **Documents**, then reopen your document under **My documents** to see your changes.
+
+### How autosave works
+
+Autosave starts about 2 seconds after you stop editing, or after about 10 seconds of continuous editing. **Saved** means the server confirmed your latest changes. Select **Save now** if you want to save before the timer runs.
+
+If you see **Unsaved · Retry**, keep the editor open and select **Retry** when your connection returns. If the save keeps failing, use **Download draft** to keep a formatted HTML copy.
 
 ## 2. Run with Docker
 
@@ -37,7 +50,7 @@ Open [http://localhost:3000](http://localhost:3000). Rerunning the seed preserve
 
 ## Try the editor
 
-- Edit and format a document, wait for **Saved**, then refresh. Switch to **Pages view** to preview the printed pages.
+- Switch to **Pages view** to preview the printed pages.
 - Import `.txt`, `.md`, or `.docx` from the document list. Use **Export to Markdown** to download the current draft. For PDF, choose **Export PDF**, then **Print / Save as PDF**.
 - Share a document with Sam. In a separate browser session signed in as Sam, open it under **Shared with me**. Revoke access as Alex and refresh Sam’s view.
 
